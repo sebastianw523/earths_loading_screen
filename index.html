@@ -33,7 +33,7 @@ h1{font-family:'Linux Libertine','Georgia','Times',serif;font-weight:normal;font
 .thumbcaption sub,.thumbcaption sup{line-height:1}
 #credit{font-size:0.85em;color:var(--mute);overflow-wrap:anywhere}
 
-.page{padding-bottom:130px}
+.page{padding-bottom:130px;overflow-x:clip}
 .actions{position:fixed;left:0;right:0;bottom:0;z-index:5;display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:6px 28px;padding:10px 16px 12px;background:var(--bg);border-top:1px solid var(--tline)}
 .footer{margin-bottom:110px}
 .btn{font:inherit;font-weight:bold;font-size:16px;min-height:44px;padding:6px 18px;border-radius:2px;border:1px solid var(--link);background:var(--link);color:#fff;cursor:pointer}
@@ -274,8 +274,9 @@ function fit() {
   const bar = document.querySelector('.actions').offsetHeight;
   document.querySelector('.page').style.paddingBottom = (bar + 8) + 'px';
   if (!natW || $('thumb').hidden) return;
+  $('thumb').style.marginTop = 0; // measure without the centering from last time
   const img = $('img'), inner = $('inner'), cap = inner.querySelector('.thumbcaption');
-  const maxW = Math.min(1000, $('thumb').parentElement.clientWidth - 8);
+  const maxW = Math.min(1000, $('tagline').clientWidth - 8);
   // The grey box never gets narrower than ~300px, so a tall, narrow image keeps a readable caption
   const minBox = Math.min(maxW, 300);
   const set = w => { img.style.width = w + 'px'; inner.style.width = (Math.max(w, minBox) + 8) + 'px'; };
@@ -290,6 +291,9 @@ function fit() {
     w = Math.max(60, avail * natW / natH);
   }
   set(Math.floor(w));
+  // Center the box between tagline and button bar (its margin collapses with the tagline's, the larger one wins)
+  const free = window.innerHeight - bar - $('thumb').offsetHeight - $('tagline').getBoundingClientRect().bottom - window.scrollY;
+  $('thumb').style.marginTop = Math.max(0, free / 2) + 'px';
 }
 addEventListener('resize', fit);
 
