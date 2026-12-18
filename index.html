@@ -31,6 +31,7 @@ h1{font-family:'Linux Libertine','Georgia','Times',serif;font-weight:normal;font
 .magnify{float:right;margin-left:3px;margin-top:4px;line-height:0}
 .magnify svg{width:15px;height:11px}
 .thumbcaption sub,.thumbcaption sup{line-height:1}
+#credit{font-size:0.85em;color:var(--mute);overflow-wrap:anywhere}
 
 .page{padding-bottom:130px}
 .actions{position:fixed;left:0;right:0;bottom:0;z-index:5;display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:6px 28px;padding:10px 16px 12px;background:var(--bg);border-top:1px solid var(--tline)}
@@ -71,10 +72,11 @@ button.btn2:disabled{opacity:.5;cursor:default;background:#f8f9fa;border-color:#
 
   <div class="thumb" id="thumb" hidden>
     <div class="thumbinner" id="inner">
-      <a id="imgLink" target="_blank" rel="noopener"><img id="img" alt=""></a>
+      <a id="imgLink" target="_blank" rel="noopener"><img id="img" alt="" crossorigin="anonymous"></a>
       <div class="thumbcaption">
         <div class="magnify"><a id="magLink" target="_blank" rel="noopener" title="Enlarge"><svg viewBox="0 0 15 11" aria-hidden="true"><g fill="none" stroke="currentColor"><rect x="0.5" y="2.5" width="9" height="8" fill="var(--bg)"/><rect x="5.5" y="0.5" width="9" height="7" fill="var(--bg)"/></g></svg></a></div>
         <div id="caption"></div>
+        <div id="credit"></div>
       </div>
     </div>
   </div>
@@ -86,7 +88,7 @@ button.btn2:disabled{opacity:.5;cursor:default;background:#f8f9fa;border-color:#
     </div>
     <div class="btns"><button class="btn2" id="prev" disabled>Previous image</button><a class="btn2" id="article" target="_blank" rel="noopener" aria-disabled="true">See article</a><button class="btn" id="next">Next image</button></div>
     <div class="hint" id="tip">Tip: Use the arrow keys or Space to go back and forth.</div>
-    <div class="hint">Images from Wikimedia Commons, captions from Wikipedia (CC BY-SA 4.0). Click an image to see its author and license. Not affiliated with Wikipedia.</div>
+    <div class="hint">Images from Wikimedia Commons, captions from Wikipedia (<a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener">CC BY-SA 4.0</a>). Not affiliated with Wikipedia. <a href="privacy.html">Privacy policy</a></div>
   </div>
 </main>
 
@@ -179,8 +181,20 @@ function readFigure(lang, f) {
            file: href.startsWith('/wiki/') ? `https://${lang}.wikipedia.org` + href : '', alt: img.getAttribute('alt') };
 }
 
-// Two requests for a whole batch of images: the wikitext of 30 random articles,
-// then one rendering of a single random thumbnail from each of them
+// Author and license of each image, by file name
+async function creditsOf(lang, names) {
+  const j = await api(lang, { action: 'query', prop: 'imageinfo', iiprop: 'extmetadata', iiextmetadatalanguage: lang,
+    iiextmetadatafilter: 'Artist|Attribution|LicenseShortName|LicenseUrl', titles: names.map(n => 'File:' + n).join('|') });
+  return new Map((j.query?.pages || []).map(p => {
+    const m = p.imageinfo?.[0]?.extmetadata || {};
+    const by = new DOMParser().parseFromString(m.Attribution?.value || m.Artist?.value || '', 'text/html').body;
+    by.querySelectorAll('[style*="display:none"],[style*="display: none"]').forEach(e => e.remove());
+    return [p.title.replace(/^File:/, ''), { by, license: m.LicenseShortName?.value, licenseUrl: m.LicenseUrl?.value }];
+  }));
+}
+
+// Three requests for a whole batch of images: the wikitext of 30 random articles,
+// one rendering of a single random thumbnail from each of them, and the image credits
 async function loadBatch(lang) {
   const j = await api(lang, { action: 'query', generator: 'random', grnnamespace: 0, grnlimit: 30, prop: 'revisions', rvprop: 'content', rvslots: 'main' });
   const arts = [];
@@ -197,11 +211,15 @@ async function loadBatch(lang) {
   const r = await api(lang, { action: 'parse', contentmodel: 'wikitext', prop: 'text', disablelimitreport: 1,
     text: arts.map((a, i) => `<div class="art-${i}">\n${a.thumb}\n</div>`).join('\n') });
   const doc = new DOMParser().parseFromString(r.parse?.text || '', 'text/html');
-  return arts.flatMap(({ title, cats }, i) => {
+  const figs = arts.flatMap(({ title, cats }, i) => {
     const f = doc.querySelector(`.art-${i} > figure`);
     const fig = f && readFigure(lang, f);
     return fig ? [{ title, cats, ...fig }] : [];
   });
+  if (!figs.length) return [];
+  const credits = await creditsOf(lang, figs.map(f => fileName(f.file)));
+  // Without a known license we must not show the image
+  return figs.map(f => ({ ...f, credit: credits.get(fileName(f.file)) })).filter(f => f.credit?.license);
 }
 
 // Images left over from the last batch, used up before asking Wikipedia for new ones
@@ -240,6 +258,7 @@ function loadImg(urls) {
     const tryNext = i => {
       if (i >= urls.length) return rej(new Error('image failed to load'));
       const im = new Image();
+      im.crossOrigin = 'anonymous'; // no cookies: Wikimedia would otherwise set a tracking ID for a year
       im.onload = () => res(im);
       im.onerror = () => tryNext(i + 1);
       im.src = urls[i];
@@ -307,6 +326,18 @@ function scheduleAuto() {
   if (autoOn()) autoTimer = setTimeout(() => { if (document.hidden) scheduleAuto(); else show(); }, secs() * 1000);
 }
 
+// "Author, license, via Wikimedia Commons", the attribution format Commons recommends
+function creditLine({ credit, file }) {
+  const link = (text, href) => {
+    if (!/^https?:\/\//.test(href || '')) return text;
+    const a = document.createElement('a'); a.href = href; a.target = '_blank'; a.rel = 'noopener'; a.textContent = text;
+    return a;
+  };
+  const by = credit.by.textContent.trim() ? cleanCaption(credit.by, LANG) : 'Unknown author';
+  const commons = 'https://commons.wikimedia.org/wiki/File:' + encodeURIComponent(fileName(file).replace(/ /g, '_'));
+  return ['Image: ', by, ', ', link(credit.license, credit.licenseUrl), ', via ', link('Wikimedia Commons', commons)];
+}
+
 function render({ fig, loaded }) {
   const lang = LANG;
   const img = $('img');
@@ -321,6 +352,7 @@ function render({ fig, loaded }) {
   $('imgLink').href = $('magLink').href = fig.file || articleUrl;
   $('article').href = articleUrl; $('article').removeAttribute('aria-disabled');
   $('caption').replaceChildren(cleanCaption(fig.cap, LANG));
+  $('credit').replaceChildren(...creditLine(fig));
   window.scrollTo(0, 0);
   fit();
 }
