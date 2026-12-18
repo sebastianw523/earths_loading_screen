@@ -239,14 +239,14 @@ async function findRandom(lang) {
 // so pick the smallest standard width that is sharp enough for this screen.
 const STEPS = [250, 330, 500, 960, 1280, 1920];
 const RASTER = /\.(jpe?g|png|gif|webp)$/i;
+// Full-size file behind a thumbnail; originals only exist on upload.wikimedia.org
+const original = fig => 'https://upload.wikimedia.org' + fig.src.match(/\/wikipedia\/commons\/(?:thumb\/)?(.\/..\/[^/?]+)/)?.[0].replace('/thumb/', '/');
 const candidates = fig => {
   const need = Math.min(1000, document.documentElement.clientWidth) * Math.min(window.devicePixelRatio || 1, 2);
   const step = STEPS.find(s => s >= need) || 1920;
-  const m = fig.src.match(/^(.*)\/thumb(\/.+\/)([^/]+)\/([^/]*?)(\d+)px-[^/]+$/);
   const list = [];
-  if (m) {
-    const [, , dir, name] = m;
-    if (fig.fileW && fig.fileW <= step && RASTER.test(name)) list.push('https://upload.wikimedia.org/wikipedia/commons' + dir + name); // original is small enough
+  if (fig.src.includes('/thumb/')) {
+    if (fig.fileW && fig.fileW <= step && RASTER.test(original(fig))) list.push(original(fig)); // original is small enough
     else list.push(fig.src.replace(/\/([^/]*?)\d+px-([^/]+)$/, `/$1${step}px-$2`));
   }
   list.push(fig.src2x, fig.src);
@@ -353,7 +353,9 @@ function render({ fig, loaded }) {
   $('title').innerHTML = '';
   const t = document.createElement('a'); t.href = articleUrl; t.target = '_blank'; t.rel = 'noopener';
   t.textContent = fig.title; t.style.color = 'inherit'; $('title').append(t);
-  $('imgLink').href = $('magLink').href = fig.file || articleUrl;
+  $('imgLink').href = fig.file || articleUrl;
+  // Formats browsers cannot display (TIFF, PDF, …) open their file page instead
+  $('magLink').href = RASTER.test(original(fig)) || /\.svg$/i.test(original(fig)) ? original(fig) : $('imgLink').href;
   $('article').href = articleUrl; $('article').removeAttribute('aria-disabled');
   $('caption').replaceChildren(cleanCaption(fig.cap, LANG));
   $('credit').replaceChildren(...creditLine(fig));
