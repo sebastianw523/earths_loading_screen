@@ -274,8 +274,19 @@ function fit() {
 }
 addEventListener('resize', fit);
 
-let pending = null, busy = false;
-const prefetch = () => { const lang = LANG; pending = { lang, safe: safeOn(), p: findRandom(lang).then(async fig => ({ fig, loaded: await loadImg(candidates(fig)) })) }; pending.p.catch(() => {}); };
+// Upcoming images, loaded in advance. Picking them runs one after the other, so that they share
+// one batch of articles; the image files themselves load in parallel.
+const AHEAD = 3;
+let pending = [], picking = Promise.resolve(), busy = false;
+function prefetch(count = AHEAD) {
+  while (pending.length < count) {
+    const pick = picking.then(() => findRandom(LANG));
+    picking = pick.catch(() => {});
+    const p = pick.then(async fig => ({ fig, loaded: await loadImg(candidates(fig)) }));
+    pending.push(p);
+    p.catch(() => { pending = pending.filter(x => x !== p); }); // failed: the next click tries a new one
+  }
+}
 
 // History: the current image plus up to 3 previous ones
 const MAX_BACK = 3;
@@ -319,9 +330,8 @@ async function show() {
   // If we went back before, "next" first walks forward through the history again
   if (pos < history.length - 1) { pos++; render(history[pos]); updateNav(); return; }
   busy = true; updateNav();
-  const lang = LANG;
-  if (!pending || pending.lang !== lang || pending.safe !== safeOn()) prefetch();
-  const p = pending.p; pending = null;
+  prefetch(1); // nothing ready yet: load the needed image first, the others after it
+  const p = pending.shift();
   if ($('thumb').hidden) $('status').hidden = false;
   try {
     const entry = await p;
@@ -347,9 +357,7 @@ $('prev').onclick = back;
 try { if (localStorage.getItem('hideExplicit') === '0') $('safe').checked = false; } catch (e) {}
 $('safe').onchange = () => {
   try { localStorage.setItem('hideExplicit', safeOn() ? '1' : '0'); } catch (e) {}
-  pending = null;
-  if (safeOn()) { history = []; pos = -1; show(); } // drop unfiltered images and replace the current one
-  else prefetch();
+  if (safeOn()) { pending = []; history = []; pos = -1; show(); } // drop unfiltered images and replace the current one
 };
 try {
   if (localStorage.getItem('autoSkip') === '1') $('auto').checked = true;
