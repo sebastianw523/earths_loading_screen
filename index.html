@@ -65,7 +65,7 @@ button.btn2:disabled{opacity:.5;cursor:default;background:#f8f9fa;border-color:#
 
 <main class="page">
   <h1 id="title">Random image</h1>
-  <div class="tagline" id="tagline">From Wikipedia, the free encyclopedia</div>
+  <div class="tagline" id="tagline">Image from the Wikipedia article</div>
 
   <div id="status">Loading image…</div>
 
@@ -86,7 +86,7 @@ button.btn2:disabled{opacity:.5;cursor:default;background:#f8f9fa;border-color:#
     </div>
     <div class="btns"><button class="btn2" id="prev" disabled>Previous image</button><a class="btn2" id="article" target="_blank" rel="noopener" aria-disabled="true">See article</a><button class="btn" id="next">Next image</button></div>
     <div class="hint" id="tip">Tip: Use the arrow keys or Space to go back and forth.</div>
-    <div class="hint">Images and text come from Wikipedia and Wikimedia Commons; each file is subject to its own license.</div>
+    <div class="hint">Images from Wikimedia Commons, captions from Wikipedia (CC BY-SA 4.0). Click an image to see its author and license. Not affiliated with Wikipedia.</div>
   </div>
 </main>
 
@@ -96,7 +96,7 @@ const $ = id => document.getElementById(id);
 const LANG = 'en';
 
 const api = (lang, params) =>
-  fetch(`https://${lang}.wikipedia.org/w/api.php?format=json&formatversion=2&origin=*&` + new URLSearchParams(params))
+  fetch(`https://${lang}.wikipedia.org/w/api.php?format=json&formatversion=2&origin=*`, { method: 'POST', body: new URLSearchParams(params) })
     .then(r => r.json());
 
 const ALLOWED = new Set(['A','I','B','EM','STRONG','SUB','SUP','BR','SMALL']);
@@ -124,7 +124,7 @@ function cleanCaption(node, lang) {
   return frag;
 }
 
-// ---- Explicit content filter (keywords + Wikipedia's "Bad image list") ----
+// ---- Explicit content filter (keywords) ----
 const EXPLICIT = new RegExp('\\b(' + [
   // sexual content / nudity
   'sex', 'sexual\\w*', 'sexy', 'sexology', 'porn\\w*', 'erotic\\w*', 'erotica', 'nud(e|es|ity|ism|ist|ists)', 'naked\\w*',
@@ -143,73 +143,94 @@ const isExplicit = text => EXPLICIT.test(String(text || '').replace(/_/g, ' '));
 const safeOn = () => $('safe').checked;
 const fileName = url => { try { return decodeURIComponent((url.split('/wiki/')[1] || '').replace(/^[^:]+:/, '')).replace(/_/g, ' ').trim(); } catch (e) { return ''; } };
 
-let badImages = new Set(), badLoaded = null;
-function loadBadImages() {
-  if (!badLoaded) badLoaded = api(LANG, { action: 'query', prop: 'revisions', titles: 'MediaWiki:Bad_image_list', rvprop: 'content', rvslots: 'main' })
-    .then(j => {
-      const txt = j.query?.pages?.[0]?.revisions?.[0]?.slots?.main?.content || '';
-      for (const line of txt.split('\n')) {
-        const m = line.match(/^\*\s*\[\[:?(?:File|Image):([^\]|]+)/i);
-        if (m) badImages.add(m[1].replace(/_/g, ' ').trim());
-      }
-    }).catch(() => {});
-  return badLoaded;
-}
-
-// Collect all captioned images from an article
-async function figuresOf(lang, title) {
-  const j = await api(lang, { action: 'parse', page: title, prop: 'text|categories', disableeditsection: 1, disabletoc: 1 });
-  const html = j.parse?.text; if (!html) return [];
-  const safe = safeOn();
-  if (safe) {
-    const cats = (j.parse.categories || []).map(c => (c.category || '').replace(/_/g, ' ')).join(' | ');
-    if (isExplicit(title) || isExplicit(cats)) return [];
-  }
-  const doc = new DOMParser().parseFromString(html, 'text/html');
+// Find the [[File:…|thumb|…]] snippets in an article's wikitext (captions can contain nested links)
+function thumbsIn(wikitext) {
   const out = [];
-  for (const f of doc.querySelectorAll('figure[typeof^="mw:File"], div.thumb')) {
-    const img = f.querySelector('img');
-    const cap = f.querySelector('figcaption, .thumbcaption');
-    const a = f.querySelector('a.mw-file-description, a.image, a[href*="Datei:"], a[href*="File:"]');
-    if (!img || !cap) continue;
-    const w = +img.getAttribute('width') || 0, h = +img.getAttribute('height') || 0;
-    if (w < 120 || h < 60) continue;
-    const capClone = cap.cloneNode(true);
-    capClone.querySelectorAll('.magnify').forEach(m => m.remove());
-    if (!capClone.textContent.trim()) continue;
-    const abs = u => u.startsWith('//') ? 'https:' + u : u;
-    const src = abs(img.getAttribute('src') || '');
-    const set = (img.getAttribute('srcset') || '').split(',').map(s => s.trim().split(/\s+/)[0]).filter(Boolean);
-    const src2x = set.length ? abs(set[set.length - 1]) : src;
-    let file = a?.getAttribute('href') || '';
-    file = file.startsWith('/wiki/') ? `https://${lang}.wikipedia.org` + file
-         : file.startsWith('./') ? `https://${lang}.wikipedia.org/wiki/` + file.slice(2) : '';
-    if (safe) {
-      const fname = fileName(file);
-      if (isExplicit(capClone.textContent) || isExplicit(fname) || isExplicit(img.getAttribute('alt') || '') || badImages.has(fname)) continue;
+  for (const m of wikitext.matchAll(/\[\[\s*(?:File|Image)\s*:/gi)) {
+    let depth = 0;
+    for (const b of wikitext.slice(m.index, m.index + 5000).matchAll(/\[\[|\]\]/g)) {
+      depth += b[0] === '[[' ? 1 : -1;
+      if (depth) continue;
+      const snippet = wikitext.slice(m.index, m.index + b.index + 2);
+      if (/\|\s*(thumb|thumbnail|frame)\s*[|=\]]/i.test(snippet)) out.push(snippet);
+      break;
     }
-    out.push({ title, src, src2x, w, h, cap: capClone, file });
   }
   return out;
 }
 
+// Read image, caption and links from a rendered thumbnail; null if it is not usable
+function readFigure(lang, f) {
+  const img = f.querySelector('img');
+  const cap = f.querySelector('figcaption');
+  const a = f.querySelector('a.mw-file-description');
+  if (!img || !cap?.textContent.trim()) return null;
+  const w = +img.getAttribute('width') || 0, h = +img.getAttribute('height') || 0;
+  if (w < 120 || h < 60) return null;
+  const abs = u => u.startsWith('//') ? 'https:' + u : u;
+  const src = abs(img.getAttribute('src') || '');
+  // Only freely licensed images from Wikimedia Commons; local English-Wikipedia files are often non-free (fair use).
+  // Check the path, not the host: Wikimedia uses both upload. and thumb.wikimedia.org
+  if (!/^https:\/\/[a-z]+\.wikimedia\.org\/wikipedia\/commons\//.test(src)) return null;
+  const set = (img.getAttribute('srcset') || '').split(',').map(s => s.trim().split(/\s+/)[0]).filter(Boolean);
+  const src2x = set.length ? abs(set[set.length - 1]) : src;
+  const href = a?.getAttribute('href') || '';
+  return { src, src2x, w, h, fileW: +img.getAttribute('data-file-width') || 0, cap,
+           file: href.startsWith('/wiki/') ? `https://${lang}.wikipedia.org` + href : '', alt: img.getAttribute('alt') };
+}
+
+// Two requests for a whole batch of images: the wikitext of 30 random articles,
+// then one rendering of a single random thumbnail from each of them
+async function loadBatch(lang) {
+  const j = await api(lang, { action: 'query', generator: 'random', grnnamespace: 0, grnlimit: 30, prop: 'revisions', rvprop: 'content', rvslots: 'main' });
+  const arts = [];
+  for (const p of j.query?.pages || []) {
+    const text = (p.revisions?.[0]?.slots?.main?.content || '').replace(/<!--[\s\S]*?-->|<ref[^>]*\/>|<ref[\s\S]*?<\/ref>/gi, '');
+    const thumbs = thumbsIn(text);
+    if (thumbs.length) arts.push({
+      title: p.title,
+      cats: (text.match(/\[\[\s*Category\s*:[^\]|]+/gi) || []).join(' | '),
+      thumb: thumbs[Math.floor(Math.random() * thumbs.length)]
+    });
+  }
+  if (!arts.length) return [];
+  const r = await api(lang, { action: 'parse', contentmodel: 'wikitext', prop: 'text', disablelimitreport: 1,
+    text: arts.map((a, i) => `<div class="art-${i}">\n${a.thumb}\n</div>`).join('\n') });
+  const doc = new DOMParser().parseFromString(r.parse?.text || '', 'text/html');
+  return arts.flatMap(({ title, cats }, i) => {
+    const f = doc.querySelector(`.art-${i} > figure`);
+    const fig = f && readFigure(lang, f);
+    return fig ? [{ title, cats, ...fig }] : [];
+  });
+}
+
+// Images left over from the last batch, used up before asking Wikipedia for new ones
+const queue = [];
 async function findRandom(lang) {
-  if (safeOn()) await loadBadImages();
-  for (let round = 0; round < 6; round++) {
-    const j = await api(lang, { action: 'query', generator: 'random', grnnamespace: 0, grnlimit: 20, prop: 'pageimages', piprop: 'name' });
-    const pages = (j.query?.pages || []).filter(p => p.pageimage);
-    for (const p of pages) {
-      const figs = await figuresOf(lang, p.title);
-      if (figs.length) return figs[Math.floor(Math.random() * figs.length)];
+  for (let round = 0; round < 4; round++) {
+    if (!queue.length) queue.push(...await loadBatch(lang));
+    while (queue.length) {
+      const fig = queue.shift();
+      if (!safeOn() || ![fig.title, fig.cats, fig.cap.textContent, fileName(fig.file), fig.alt].some(isExplicit)) return fig;
     }
   }
   throw new Error('nothing found');
 }
 
-// Request a large version (1200 px), else the article's 2x version, else the original thumbnail
+// Wikimedia only serves thumbnails in standard widths quickly (other widths get rate-limited),
+// so pick the smallest standard width that is sharp enough for this screen.
+const STEPS = [250, 330, 500, 960, 1280, 1920];
+const RASTER = /\.(jpe?g|png|gif|webp)$/i;
 const candidates = fig => {
+  const need = Math.min(1000, document.documentElement.clientWidth) * Math.min(window.devicePixelRatio || 1, 2);
+  const step = STEPS.find(s => s >= need) || 1920;
+  const m = fig.src.match(/^(.*)\/thumb(\/.+\/)([^/]+)\/([^/]*?)(\d+)px-[^/]+$/);
   const list = [];
-  if (/\/\d+px-/.test(fig.src)) list.push(fig.src.replace(/\/\d+px-/, '/1200px-'));
+  if (m) {
+    const [, , dir, name] = m;
+    if (fig.fileW && fig.fileW <= step && RASTER.test(name)) list.push('https://upload.wikimedia.org/wikipedia/commons' + dir + name); // original is small enough
+    else list.push(fig.src.replace(/\/([^/]*?)\d+px-([^/]+)$/, `/$1${step}px-$2`));
+  }
   list.push(fig.src2x, fig.src);
   return [...new Set(list)];
 };
