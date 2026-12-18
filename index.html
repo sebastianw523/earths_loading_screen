@@ -38,6 +38,8 @@ h1{font-family:'Linux Libertine','Georgia','Times',serif;font-weight:normal;font
 .btn:hover{filter:brightness(1.1)}
 .btn2{display:inline-flex;align-items:center;vertical-align:middle;font-weight:bold;font-size:16px;min-height:44px;padding:6px 18px;margin-right:8px;border-radius:2px;border:1px solid #a2a9b1;background:#f8f9fa;color:#202122!important;text-decoration:none!important}
 .btn2:hover{background:#fff;border-color:#72777d}
+button.btn2{font:inherit;font-weight:bold;cursor:pointer}
+button.btn2:disabled{opacity:.5;cursor:default;background:#f8f9fa;border-color:#c8ccd1}
 .btn2:focus-visible{outline:2px solid var(--link);outline-offset:2px}
 .btn2[aria-disabled=true]{opacity:.6;pointer-events:none}.btn:disabled{opacity:.6;cursor:default}
 .btn:focus-visible{outline:2px solid var(--link);outline-offset:2px}
@@ -69,8 +71,8 @@ h1{font-family:'Linux Libertine','Georgia','Times',serif;font-weight:normal;font
   </div>
 
   <div class="actions">
-    <a class="btn2" id="article" target="_blank" rel="noopener" aria-disabled="true">See article</a><button class="btn" id="next">Next image</button>
-    <div class="hint">Tip: Space or the right arrow key also skips ahead.</div>
+    <button class="btn2" id="prev" disabled>Previous image</button><a class="btn2" id="article" target="_blank" rel="noopener" aria-disabled="true">See article</a><button class="btn" id="next">Next image</button>
+    <div class="hint">Tip: Use the arrow keys or Space to go back and forth.</div>
     <div class="hint">Images and text come from Wikipedia and Wikimedia Commons; each file is subject to its own license.</div>
   </div>
 </main>
@@ -229,50 +231,76 @@ addEventListener('resize', fit);
 let pending = null, busy = false;
 const prefetch = () => { const lang = LANG; pending = { lang, safe: safeOn(), p: findRandom(lang).then(async fig => ({ fig, loaded: await loadImg(candidates(fig)) })) }; pending.p.catch(() => {}); };
 
+// History: the current image plus up to 3 previous ones
+const MAX_BACK = 3;
+let history = [], pos = -1;
+
+function updateNav() {
+  $('prev').disabled = busy || pos <= 0;
+  $('next').disabled = busy;
+}
+
+function render({ fig, loaded }) {
+  const lang = LANG;
+  const img = $('img');
+  natW = loaded.naturalWidth || fig.w; natH = loaded.naturalHeight || fig.h;
+  img.src = loaded.src;
+  img.alt = fig.cap.textContent.trim();
+  $('status').hidden = true; $('thumb').hidden = false;
+  fit();
+  const articleUrl = `https://${lang}.wikipedia.org/wiki/` + encodeURIComponent(fig.title.replace(/ /g, '_'));
+  $('title').innerHTML = '';
+  const t = document.createElement('a'); t.href = articleUrl; t.target = '_blank'; t.rel = 'noopener';
+  t.textContent = fig.title; t.style.color = 'inherit'; $('title').append(t);
+  $('imgLink').href = $('magLink').href = fig.file || articleUrl;
+  $('article').href = articleUrl; $('article').removeAttribute('aria-disabled');
+  $('caption').replaceChildren(cleanCaption(fig.cap, LANG));
+}
+
 async function show() {
-  if (busy) return; busy = true;
-  const btn = $('next'); btn.disabled = true;
+  if (busy) return;
+  // If we went back before, "next" first walks forward through the history again
+  if (pos < history.length - 1) { pos++; render(history[pos]); updateNav(); return; }
+  busy = true; updateNav();
   const lang = LANG;
   if (!pending || pending.lang !== lang || pending.safe !== safeOn()) prefetch();
   const p = pending.p; pending = null;
   if ($('thumb').hidden) $('status').hidden = false;
   try {
-    const { fig, loaded } = await p;
-    const img = $('img');
-    natW = loaded.naturalWidth || fig.w; natH = loaded.naturalHeight || fig.h;
-    img.src = loaded.src;
-    img.alt = fig.cap.textContent.trim();
-    $('status').hidden = true; $('thumb').hidden = false;
-    fit();
-    const articleUrl = `https://${lang}.wikipedia.org/wiki/` + encodeURIComponent(fig.title.replace(/ /g, '_'));
-    $('title').innerHTML = '';
-    const t = document.createElement('a'); t.href = articleUrl; t.target = '_blank'; t.rel = 'noopener';
-    t.textContent = fig.title; t.style.color = 'inherit'; $('title').append(t);
-    $('imgLink').href = $('magLink').href = fig.file || articleUrl;
-    $('article').href = articleUrl; $('article').removeAttribute('aria-disabled');
-    $('caption').replaceChildren(cleanCaption(fig.cap, lang));
-    $('status').hidden = true; $('thumb').hidden = false;
+    const entry = await p;
+    history.push(entry);
+    if (history.length > MAX_BACK + 1) history.shift();
+    pos = history.length - 1;
+    render(entry);
   } catch (e) {
     $('thumb').hidden = true; $('status').hidden = false;
     $('status').textContent = 'Wikipedia is not reachable right now. Please check your internet connection and try again.';
   }
-  btn.disabled = false; busy = false;
+  busy = false; updateNav();
   prefetch();
 }
 
+function back() {
+  if (busy || pos <= 0) return;
+  pos--; render(history[pos]); updateNav();
+}
+
 $('next').onclick = show;
+$('prev').onclick = back;
 try { if (localStorage.getItem('hideExplicit') === '0') $('safe').checked = false; } catch (e) {}
 $('safe').onchange = () => {
   try { localStorage.setItem('hideExplicit', safeOn() ? '1' : '0'); } catch (e) {}
   pending = null;
-  if (safeOn()) show(); // replace the current image in case it would now be filtered
+  if (safeOn()) { history = []; pos = -1; show(); } // drop unfiltered images and replace the current one
   else prefetch();
 };
 document.addEventListener('keydown', e => {
   if (/^(SELECT|INPUT|A|BUTTON)$/.test(e.target.tagName)) return;
   if (e.key === 'ArrowRight' || e.key === ' ') { e.preventDefault(); show(); }
+  if (e.key === 'ArrowLeft') { e.preventDefault(); back(); }
 });
 
+updateNav();
 show();
 }
 </script>
