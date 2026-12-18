@@ -14,6 +14,9 @@ a{color:var(--link);text-decoration:none}a:hover{text-decoration:underline}a:vis
 .header{display:flex;align-items:center;justify-content:space-between;gap:12px;max-width:1100px;margin:auto;padding:10px 20px;min-height:56px}
 .brand{font-family:'Linux Libertine','Georgia','Times',serif;font-size:21px;color:var(--ink)}
 .brand small{display:block;font-family:sans-serif;font-size:12px;color:var(--mute);line-height:1.2}
+.safe{display:flex;align-items:center;gap:8px;font-size:14px;color:var(--ink);cursor:pointer;min-height:44px;user-select:none}
+.safe input{width:18px;height:18px;margin:0;accent-color:var(--link);cursor:pointer}
+.safe input:focus-visible{outline:2px solid var(--link);outline-offset:2px}
 
 .page{max-width:1100px;margin:auto;padding:0 20px 60px}
 h1{font-family:'Linux Libertine','Georgia','Times',serif;font-weight:normal;font-size:1.8em;line-height:1.375;margin:16px 0 0;padding-bottom:2px;border-bottom:1px solid var(--line)}
@@ -45,6 +48,7 @@ h1{font-family:'Linux Libertine','Georgia','Times',serif;font-weight:normal;font
 <body>
 <header class="header">
   <div class="brand">Random image<small>Images from random Wikipedia articles</small></div>
+  <label class="safe"><input type="checkbox" id="safe" checked> Don't show explicit images</label>
 </header>
 
 <main class="page">
@@ -104,10 +108,47 @@ function cleanCaption(node, lang) {
   return frag;
 }
 
+// ---- Explicit content filter (keywords + Wikipedia's "Bad image list") ----
+const EXPLICIT = new RegExp('\\b(' + [
+  // sexual content / nudity
+  'sex', 'sexual\\w*', 'sexy', 'sexology', 'porn\\w*', 'erotic\\w*', 'erotica', 'nud(e|es|ity|ism|ist|ists)', 'naked\\w*',
+  'topless', 'genital\\w*', 'penis\\w*', 'penile', 'phall\\w*', 'vagina\\w*', 'vulva\\w*', 'clitor\\w*', 'labia\\w*', 'testic\\w*', 'scrot\\w*',
+  'breasts?', 'nipples?', 'anus', 'anal', 'buttocks?', 'pubic', 'intercourse', 'coitus', 'masturbat\\w*', 'orgasm\\w*', 'ejaculat\\w*',
+  'fetish\\w*', 'bdsm', 'bondage', 'kink\\w*', 'hentai', 'prostitut\\w*', 'brothels?', 'escorts?', 'strip(per|pers|tease|club|clubs)',
+  'lingerie', 'playboy', 'penthouse', 'hustler', 'onlyfans', 'adult (film|films|actor|actors|actress|actresses|model|models|entertainment|industry|video|magazine)',
+  'x-rated', 'xxx', 'obscen\\w*', 'condoms?', 'dildos?', 'sex toys?', 'paraphilia\\w*', 'transvestit\\w*',
+  // graphic violence / gore / death
+  'gore', 'gory', 'corpses?', 'cadavers?', 'dead bod(y|ies)', 'autops(y|ies)', 'decapitat\\w*', 'beheading\\w*', 'dismember\\w*',
+  'mutilat\\w*', 'tortur\\w*', 'lynching\\w*', 'executions?', 'executed', 'massacres?', 'atrocit(y|ies)', 'genocid\\w*', 'war crimes?',
+  'murder\\w*', 'suicid\\w*', 'self-harm', 'injur(y|ies)', 'wounds?', 'wounded', 'gunshot', 'mass graves?', 'holocaust', 'concentration camps?',
+  'surger(y|ies)', 'surgical', 'gangren\\w*', 'necros\\w*', 'lesions?', 'tumou?rs?', 'skin diseases?', 'dermatolog\\w*'
+].join('|') + ')\\b', 'i');
+const isExplicit = text => EXPLICIT.test(String(text || '').replace(/_/g, ' '));
+const safeOn = () => $('safe').checked;
+const fileName = url => { try { return decodeURIComponent((url.split('/wiki/')[1] || '').replace(/^[^:]+:/, '')).replace(/_/g, ' ').trim(); } catch (e) { return ''; } };
+
+let badImages = new Set(), badLoaded = null;
+function loadBadImages() {
+  if (!badLoaded) badLoaded = api(LANG, { action: 'query', prop: 'revisions', titles: 'MediaWiki:Bad_image_list', rvprop: 'content', rvslots: 'main' })
+    .then(j => {
+      const txt = j.query?.pages?.[0]?.revisions?.[0]?.slots?.main?.content || '';
+      for (const line of txt.split('\n')) {
+        const m = line.match(/^\*\s*\[\[:?(?:File|Image):([^\]|]+)/i);
+        if (m) badImages.add(m[1].replace(/_/g, ' ').trim());
+      }
+    }).catch(() => {});
+  return badLoaded;
+}
+
 // Collect all captioned images from an article
 async function figuresOf(lang, title) {
-  const j = await api(lang, { action: 'parse', page: title, prop: 'text', disableeditsection: 1, disabletoc: 1 });
+  const j = await api(lang, { action: 'parse', page: title, prop: 'text|categories', disableeditsection: 1, disabletoc: 1 });
   const html = j.parse?.text; if (!html) return [];
+  const safe = safeOn();
+  if (safe) {
+    const cats = (j.parse.categories || []).map(c => (c.category || '').replace(/_/g, ' ')).join(' | ');
+    if (isExplicit(title) || isExplicit(cats)) return [];
+  }
   const doc = new DOMParser().parseFromString(html, 'text/html');
   const out = [];
   for (const f of doc.querySelectorAll('figure[typeof^="mw:File"], div.thumb')) {
@@ -127,12 +168,17 @@ async function figuresOf(lang, title) {
     let file = a?.getAttribute('href') || '';
     file = file.startsWith('/wiki/') ? `https://${lang}.wikipedia.org` + file
          : file.startsWith('./') ? `https://${lang}.wikipedia.org/wiki/` + file.slice(2) : '';
+    if (safe) {
+      const fname = fileName(file);
+      if (isExplicit(capClone.textContent) || isExplicit(fname) || isExplicit(img.getAttribute('alt') || '') || badImages.has(fname)) continue;
+    }
     out.push({ title, src, src2x, w, h, cap: capClone, file });
   }
   return out;
 }
 
 async function findRandom(lang) {
+  if (safeOn()) await loadBadImages();
   for (let round = 0; round < 6; round++) {
     const j = await api(lang, { action: 'query', generator: 'random', grnnamespace: 0, grnlimit: 20, prop: 'pageimages', piprop: 'name' });
     const pages = (j.query?.pages || []).filter(p => p.pageimage);
@@ -180,13 +226,13 @@ function fit() {
 addEventListener('resize', fit);
 
 let pending = null, busy = false;
-const prefetch = () => { const lang = LANG; pending = { lang, p: findRandom(lang).then(async fig => ({ fig, loaded: await loadImg(candidates(fig)) })) }; pending.p.catch(() => {}); };
+const prefetch = () => { const lang = LANG; pending = { lang, safe: safeOn(), p: findRandom(lang).then(async fig => ({ fig, loaded: await loadImg(candidates(fig)) })) }; pending.p.catch(() => {}); };
 
 async function show() {
   if (busy) return; busy = true;
   const btn = $('next'); btn.disabled = true;
   const lang = LANG;
-  if (!pending || pending.lang !== lang) prefetch();
+  if (!pending || pending.lang !== lang || pending.safe !== safeOn()) prefetch();
   const p = pending.p; pending = null;
   if ($('thumb').hidden) $('status').hidden = false;
   try {
@@ -214,8 +260,15 @@ async function show() {
 }
 
 $('next').onclick = show;
+try { if (localStorage.getItem('hideExplicit') === '0') $('safe').checked = false; } catch (e) {}
+$('safe').onchange = () => {
+  try { localStorage.setItem('hideExplicit', safeOn() ? '1' : '0'); } catch (e) {}
+  pending = null;
+  if (safeOn()) show(); // replace the current image in case it would now be filtered
+  else prefetch();
+};
 document.addEventListener('keydown', e => {
-  if (e.target.tagName === 'SELECT') return;
+  if (/^(SELECT|INPUT|A|BUTTON)$/.test(e.target.tagName)) return;
   if (e.key === 'ArrowRight' || e.key === ' ') { e.preventDefault(); show(); }
 });
 
