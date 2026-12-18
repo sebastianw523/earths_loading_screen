@@ -12,18 +12,19 @@ body{margin:0;background:var(--bg);color:var(--ink);font-family:sans-serif;font-
 a{color:var(--link);text-decoration:none}a:hover{text-decoration:underline}a:visited{color:var(--visited)}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 
-.header{display:flex;align-items:center;justify-content:space-between;gap:12px;max-width:1100px;margin:auto;padding:10px 20px;min-height:56px}
-.brand{font-family:'Linux Libertine','Georgia','Times',serif;font-size:21px;color:var(--ink)}
-.brand small{display:block;font-family:sans-serif;font-size:12px;color:var(--mute);line-height:1.2}
-.safe{display:flex;align-items:center;gap:8px;font-size:14px;color:var(--ink);cursor:pointer;min-height:44px;user-select:none}
-.safe input{width:18px;height:18px;margin:0;accent-color:var(--link);cursor:pointer}
+.opts{display:flex;flex-direction:column;align-items:flex-start}
+.btns{display:flex;align-items:center}
+.safe{display:flex;align-items:center;gap:8px;font-size:14px;color:var(--ink);min-height:34px;user-select:none}
+.safe label{cursor:pointer}
+.safe input[type=checkbox]{width:18px;height:18px;margin:0;accent-color:var(--link);cursor:pointer}
+.safe input[type=number]{width:4.2em;height:30px;font:inherit;font-size:16px;padding:2px 6px;border:1px solid #a2a9b1;border-radius:2px;background:var(--bg);color:var(--ink)}
 .safe input:focus-visible{outline:2px solid var(--link);outline-offset:2px}
 
 .page{max-width:1100px;margin:auto;padding:0 20px 60px}
 h1{font-family:'Linux Libertine','Georgia','Times',serif;font-weight:normal;font-size:1.8em;line-height:1.375;margin:16px 0 0;padding-bottom:2px;border-bottom:1px solid var(--line)}
 .tagline{font-size:0.875em;color:var(--mute);margin:8px 0 24px}
 
-.thumb{display:table;margin:0 auto 1.5em}
+.thumb{display:table;margin:0 auto 6px}
 .thumbinner{border:1px solid var(--tline);background:var(--tbg);padding:3px;font-size:94%;text-align:center;overflow:hidden}
 .thumbinner img{display:block;border:1px solid var(--tline);background:var(--bg);height:auto;margin:0 auto}
 .thumbcaption{text-align:left;line-height:1.4em;padding:3px;font-size:94%;overflow:hidden}
@@ -32,7 +33,7 @@ h1{font-family:'Linux Libertine','Georgia','Times',serif;font-weight:normal;font
 .thumbcaption sub,.thumbcaption sup{line-height:1}
 
 .page{padding-bottom:130px}
-.actions{position:fixed;left:0;right:0;bottom:0;z-index:5;text-align:center;padding:12px 16px 14px;background:var(--bg);border-top:1px solid var(--tline)}
+.actions{position:fixed;left:0;right:0;bottom:0;z-index:5;display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:6px 28px;padding:10px 16px 12px;background:var(--bg);border-top:1px solid var(--tline)}
 .footer{margin-bottom:110px}
 .btn{font:inherit;font-weight:bold;font-size:16px;min-height:44px;padding:6px 18px;border-radius:2px;border:1px solid var(--link);background:var(--link);color:#fff;cursor:pointer}
 .btn:hover{filter:brightness(1.1)}
@@ -43,16 +44,24 @@ button.btn2:disabled{opacity:.5;cursor:default;background:#f8f9fa;border-color:#
 .btn2:focus-visible{outline:2px solid var(--link);outline-offset:2px}
 .btn2[aria-disabled=true]{opacity:.6;pointer-events:none}.btn:disabled{opacity:.6;cursor:default}
 .btn:focus-visible{outline:2px solid var(--link);outline-offset:2px}
-.hint{font-size:0.875em;color:var(--mute);margin-top:10px}
+.hint{flex-basis:100%;text-align:center;font-size:0.875em;color:var(--mute);margin-top:2px}
 #status{text-align:center;color:var(--mute);padding:40px 0}
 .footer{max-width:1100px;margin:auto;padding:16px 20px;border-top:1px solid var(--tline);font-size:0.75em;color:var(--mute)}
+@media (max-width:640px),(max-height:640px){
+  .opts{flex-direction:row;flex-wrap:wrap;justify-content:center;gap:0 16px}
+  .safe{font-size:13px;min-height:32px}
+  .page{padding-left:10px;padding-right:10px}
+  h1{font-size:1.35em;margin-top:4px;line-height:1.25}
+  .tagline{margin:2px 0 8px;font-size:0.8em}
+  .actions{padding:6px 8px 8px;gap:4px 16px}
+  .btn,.btn2{font-size:14px;padding:6px 10px;min-height:40px}
+  .btn2{margin-right:4px}
+  .hint{margin-top:0;font-size:12px}
+  #tip{display:none}
+}
 </style>
 </head>
 <body>
-<header class="header">
-  <div class="brand">Earths Loading Screen<small>Images from random Wikipedia articles</small></div>
-  <label class="safe"><input type="checkbox" id="safe" checked> Don't show explicit images</label>
-</header>
 
 <main class="page">
   <h1 id="title">Random image</h1>
@@ -71,8 +80,12 @@ button.btn2:disabled{opacity:.5;cursor:default;background:#f8f9fa;border-color:#
   </div>
 
   <div class="actions">
-    <button class="btn2" id="prev" disabled>Previous image</button><a class="btn2" id="article" target="_blank" rel="noopener" aria-disabled="true">See article</a><button class="btn" id="next">Next image</button>
-    <div class="hint">Tip: Use the arrow keys or Space to go back and forth.</div>
+    <div class="opts">
+      <div class="safe"><input type="checkbox" id="safe" checked><label for="safe">Don't show explicit images</label></div>
+      <div class="safe"><input type="checkbox" id="auto"><label for="auto">Auto skip every</label><input type="number" id="secs" min="2" max="3600" step="1" value="10" aria-label="Seconds between images"><label for="secs">s</label></div>
+    </div>
+    <div class="btns"><button class="btn2" id="prev" disabled>Previous image</button><a class="btn2" id="article" target="_blank" rel="noopener" aria-disabled="true">See article</a><button class="btn" id="next">Next image</button></div>
+    <div class="hint" id="tip">Tip: Use the arrow keys or Space to go back and forth.</div>
     <div class="hint">Images and text come from Wikipedia and Wikimedia Commons; each file is subject to its own license.</div>
   </div>
 </main>
@@ -214,17 +227,29 @@ function loadImg(urls) {
   });
 }
 
-// Recompute display size every time: as wide as possible while image + caption fit above the button
+// Size the image so that title, image and caption always fit between the top of the window
+// and the button bar, without scrolling. Measures the real layout, so it works on any screen.
 let natW = 0, natH = 0;
 function fit() {
-  if (!natW) return;
+  const bar = document.querySelector('.actions').offsetHeight;
+  document.querySelector('.page').style.paddingBottom = (bar + 8) + 'px';
+  if (!natW || $('thumb').hidden) return;
+  const img = $('img'), inner = $('inner'), cap = inner.querySelector('.thumbcaption');
   const maxW = Math.min(1000, $('thumb').parentElement.clientWidth - 8);
-  const maxH = Math.max(240, window.innerHeight - 330);
-  let w = Math.min(maxW, natW * 1.5, natW * maxH / natH);
-  w = Math.round(Math.max(w, Math.min(maxW, 280)));
-  const img = $('img');
-  img.style.width = w + 'px';
-  $('inner').style.width = (w + 8) + 'px';
+  // The grey box never gets narrower than ~300px, so a tall, narrow image keeps a readable caption
+  const minBox = Math.min(maxW, 300);
+  const set = w => { img.style.width = w + 'px'; inner.style.width = (Math.max(w, minBox) + 8) + 'px'; };
+  let w = Math.min(maxW, natW * 1.5);
+  // The caption gets taller as the image gets narrower, so refine a few times
+  for (let i = 0; i < 4; i++) {
+    set(Math.floor(w));
+    const top = img.getBoundingClientRect().top + window.scrollY;
+    const avail = window.innerHeight - (bar + 8) - top - cap.offsetHeight - 16;
+    const h = w * natH / natW;
+    if (h <= avail + 0.5) break;
+    w = Math.max(60, avail * natW / natH);
+  }
+  set(Math.floor(w));
 }
 addEventListener('resize', fit);
 
@@ -238,6 +263,16 @@ let history = [], pos = -1;
 function updateNav() {
   $('prev').disabled = busy || pos <= 0;
   $('next').disabled = busy;
+  scheduleAuto();
+}
+
+// Auto skip: restarts the countdown after every image change, pauses while the tab is in the background
+const autoOn = () => $('auto').checked;
+const secs = () => { let v = Math.round(+$('secs').value); if (!(v >= 2)) v = 2; return Math.min(v, 3600); };
+let autoTimer = null;
+function scheduleAuto() {
+  clearTimeout(autoTimer);
+  if (autoOn()) autoTimer = setTimeout(() => { if (document.hidden) scheduleAuto(); else show(); }, secs() * 1000);
 }
 
 function render({ fig, loaded }) {
@@ -247,7 +282,6 @@ function render({ fig, loaded }) {
   img.src = loaded.src;
   img.alt = fig.cap.textContent.trim();
   $('status').hidden = true; $('thumb').hidden = false;
-  fit();
   const articleUrl = `https://${lang}.wikipedia.org/wiki/` + encodeURIComponent(fig.title.replace(/ /g, '_'));
   $('title').innerHTML = '';
   const t = document.createElement('a'); t.href = articleUrl; t.target = '_blank'; t.rel = 'noopener';
@@ -255,6 +289,8 @@ function render({ fig, loaded }) {
   $('imgLink').href = $('magLink').href = fig.file || articleUrl;
   $('article').href = articleUrl; $('article').removeAttribute('aria-disabled');
   $('caption').replaceChildren(cleanCaption(fig.cap, LANG));
+  window.scrollTo(0, 0);
+  fit();
 }
 
 async function show() {
@@ -294,6 +330,13 @@ $('safe').onchange = () => {
   if (safeOn()) { history = []; pos = -1; show(); } // drop unfiltered images and replace the current one
   else prefetch();
 };
+try {
+  if (localStorage.getItem('autoSkip') === '1') $('auto').checked = true;
+  const v = localStorage.getItem('autoSecs'); if (v) $('secs').value = v;
+} catch (e) {}
+const saveAuto = () => { try { localStorage.setItem('autoSkip', autoOn() ? '1' : '0'); localStorage.setItem('autoSecs', secs()); } catch (e) {} };
+$('auto').onchange = () => { saveAuto(); scheduleAuto(); };
+$('secs').onchange = () => { $('secs').value = secs(); saveAuto(); scheduleAuto(); };
 document.addEventListener('keydown', e => {
   if (/^(SELECT|INPUT|A|BUTTON)$/.test(e.target.tagName)) return;
   if (e.key === 'ArrowRight' || e.key === ' ') { e.preventDefault(); show(); }
