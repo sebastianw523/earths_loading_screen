@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Random image – Wikipedia</title>
+<style>
+:root{color-scheme:light;--bg:light-dark(#fff,#101418);--ink:light-dark(#202122,#eaecf0);--mute:light-dark(#54595d,#a2a9b1);--line:light-dark(#a2a9b1,#54595d);--tline:light-dark(#c8ccd1,#3a3f45);--tbg:light-dark(#f8f9fa,#1b1e22);--link:light-dark(#36c,#88a3e8);--visited:light-dark(#6b4ba1,#a799cd)}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:sans-serif;font-size:16px;line-height:1.6}
+a{color:var(--link);text-decoration:none}a:hover{text-decoration:underline}a:visited{color:var(--visited)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+
+.header{display:flex;align-items:center;justify-content:space-between;gap:12px;max-width:1100px;margin:auto;padding:10px 20px;min-height:56px}
+.brand{font-family:'Linux Libertine','Georgia','Times',serif;font-size:21px;color:var(--ink)}
+.brand small{display:block;font-family:sans-serif;font-size:12px;color:var(--mute);line-height:1.2}
+
+.page{max-width:1100px;margin:auto;padding:0 20px 60px}
+h1{font-family:'Linux Libertine','Georgia','Times',serif;font-weight:normal;font-size:1.8em;line-height:1.375;margin:16px 0 0;padding-bottom:2px;border-bottom:1px solid var(--line)}
+.tagline{font-size:0.875em;color:var(--mute);margin:8px 0 24px}
+
+.thumb{display:table;margin:0 auto 1.5em}
+.thumbinner{border:1px solid var(--tline);background:var(--tbg);padding:3px;font-size:94%;text-align:center;overflow:hidden}
+.thumbinner img{display:block;border:1px solid var(--tline);background:var(--bg);height:auto;margin:0 auto}
+.thumbcaption{text-align:left;line-height:1.4em;padding:3px;font-size:94%;overflow:hidden}
+.magnify{float:right;margin-left:3px;margin-top:4px;line-height:0}
+.magnify svg{width:15px;height:11px}
+.thumbcaption sub,.thumbcaption sup{line-height:1}
+
+.page{padding-bottom:130px}
+.actions{position:fixed;left:0;right:0;bottom:0;z-index:5;text-align:center;padding:12px 16px 14px;background:var(--bg);border-top:1px solid var(--tline)}
+.footer{margin-bottom:110px}
+.btn{font:inherit;font-weight:bold;font-size:16px;min-height:44px;padding:6px 18px;border-radius:2px;border:1px solid var(--link);background:var(--link);color:#fff;cursor:pointer}
+.btn:hover{filter:brightness(1.1)}.btn:disabled{opacity:.6;cursor:default}
+.btn:focus-visible{outline:2px solid var(--link);outline-offset:2px}
+.hint{font-size:0.875em;color:var(--mute);margin-top:10px}
+#status{text-align:center;color:var(--mute);padding:40px 0}
+.footer{max-width:1100px;margin:auto;padding:16px 20px;border-top:1px solid var(--tline);font-size:0.75em;color:var(--mute)}
+</style>
+</head>
+<body>
+<header class="header">
+  <div class="brand">Random image<small>Images from random Wikipedia articles</small></div>
+</header>
+
+<main class="page">
+  <h1 id="title">Random image</h1>
+  <div class="tagline" id="tagline">From Wikipedia, the free encyclopedia</div>
+
+  <div id="status">Loading image…</div>
+
+  <div class="thumb" id="thumb" hidden>
+    <div class="thumbinner" id="inner">
+      <a id="imgLink" target="_blank" rel="noopener"><img id="img" alt=""></a>
+      <div class="thumbcaption">
+        <div class="magnify"><a id="magLink" target="_blank" rel="noopener" title="Enlarge"><svg viewBox="0 0 15 11" aria-hidden="true"><g fill="none" stroke="currentColor"><rect x="0.5" y="2.5" width="9" height="8" fill="var(--bg)"/><rect x="5.5" y="0.5" width="9" height="7" fill="var(--bg)"/></g></svg></a></div>
+        <div id="caption"></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="actions">
+    <button class="btn" id="next">Next image</button>
+    <div class="hint">Tip: Space or the right arrow key also skips ahead.</div>
+    <div class="hint">Images and text come from Wikipedia and Wikimedia Commons; each file is subject to its own license.</div>
+  </div>
+</main>
+
+<script>
+{
+const $ = id => document.getElementById(id);
+const LANG = 'en';
+
+const api = (lang, params) =>
+  fetch(`https://${lang}.wikipedia.org/w/api.php?format=json&formatversion=2&origin=*&` + new URLSearchParams(params))
+    .then(r => r.json());
+
+const ALLOWED = new Set(['A','I','B','EM','STRONG','SUB','SUP','BR','SMALL']);
+
+// Rebuild the caption safely: keep only simple formatting and links
+function cleanCaption(node, lang) {
+  const frag = document.createDocumentFragment();
+  for (const ch of node.childNodes) {
+    if (ch.nodeType === 3) { frag.append(ch.textContent); continue; }
+    if (ch.nodeType !== 1) continue;
+    if (ch.matches('style,script,.mw-ref,sup.reference,.noprint,.mwe-math-mathml-a11y,.mwe-math-mathml-inline,annotation')) continue;
+    if (ch.tagName === 'IMG') { if (ch.alt) frag.append(ch.alt); continue; }
+    if (ALLOWED.has(ch.tagName)) {
+      const el = document.createElement(ch.tagName);
+      if (ch.tagName === 'A') {
+        const href = ch.getAttribute('href') || '';
+        if (href.startsWith('/wiki/') || href.startsWith('./')) el.href = `https://${lang}.wikipedia.org/wiki/` + href.replace(/^(\/wiki\/|\.\/)/, '');
+        else if (/^https?:|^\/\//.test(href)) el.href = href.startsWith('//') ? 'https:' + href : href;
+        el.target = '_blank'; el.rel = 'noopener';
+      }
+      el.append(cleanCaption(ch, lang));
+      frag.append(el);
+    } else frag.append(cleanCaption(ch, lang));
+  }
+  return frag;
+}
+
+// Collect all captioned images from an article
+async function figuresOf(lang, title) {
+  const j = await api(lang, { action: 'parse', page: title, prop: 'text', disableeditsection: 1, disabletoc: 1 });
+  const html = j.parse?.text; if (!html) return [];
+  const doc = new DOMParser().parseFromString(html, 'text/html');
+  const out = [];
+  for (const f of doc.querySelectorAll('figure[typeof^="mw:File"], div.thumb')) {
+    const img = f.querySelector('img');
+    const cap = f.querySelector('figcaption, .thumbcaption');
+    const a = f.querySelector('a.mw-file-description, a.image, a[href*="Datei:"], a[href*="File:"]');
+    if (!img || !cap) continue;
+    const w = +img.getAttribute('width') || 0, h = +img.getAttribute('height') || 0;
+    if (w < 120 || h < 60) continue;
+    const capClone = cap.cloneNode(true);
+    capClone.querySelectorAll('.magnify').forEach(m => m.remove());
+    if (!capClone.textContent.trim()) continue;
+    const abs = u => u.startsWith('//') ? 'https:' + u : u;
+    const src = abs(img.getAttribute('src') || '');
+    const set = (img.getAttribute('srcset') || '').split(',').map(s => s.trim().split(/\s+/)[0]).filter(Boolean);
+    const src2x = set.length ? abs(set[set.length - 1]) : src;
+    let file = a?.getAttribute('href') || '';
+    file = file.startsWith('/wiki/') ? `https://${lang}.wikipedia.org` + file
+         : file.startsWith('./') ? `https://${lang}.wikipedia.org/wiki/` + file.slice(2) : '';
+    out.push({ title, src, src2x, w, h, cap: capClone, file });
+  }
+  return out;
+}
+
+async function findRandom(lang) {
+  for (let round = 0; round < 6; round++) {
+    const j = await api(lang, { action: 'query', generator: 'random', grnnamespace: 0, grnlimit: 20, prop: 'pageimages', piprop: 'name' });
+    const pages = (j.query?.pages || []).filter(p => p.pageimage);
+    for (const p of pages) {
+      const figs = await figuresOf(lang, p.title);
+      if (figs.length) return figs[Math.floor(Math.random() * figs.length)];
+    }
+  }
+  throw new Error('nothing found');
+}
+
+// Request a large version (1200 px), else the article's 2x version, else the original thumbnail
+const candidates = fig => {
+  const list = [];
+  if (/\/\d+px-/.test(fig.src)) list.push(fig.src.replace(/\/\d+px-/, '/1200px-'));
+  list.push(fig.src2x, fig.src);
+  return [...new Set(list)];
+};
+
+function loadImg(urls) {
+  return new Promise((res, rej) => {
+    const tryNext = i => {
+      if (i >= urls.length) return rej(new Error('image failed to load'));
+      const im = new Image();
+      im.onload = () => res(im);
+      im.onerror = () => tryNext(i + 1);
+      im.src = urls[i];
+    };
+    tryNext(0);
+  });
+}
+
+// Recompute display size every time: as wide as possible while image + caption fit above the button
+let natW = 0, natH = 0;
+function fit() {
+  if (!natW) return;
+  const maxW = Math.min(1000, $('thumb').parentElement.clientWidth - 8);
+  const maxH = Math.max(240, window.innerHeight - 330);
+  let w = Math.min(maxW, natW * 1.5, natW * maxH / natH);
+  w = Math.round(Math.max(w, Math.min(maxW, 280)));
+  const img = $('img');
+  img.style.width = w + 'px';
+  $('inner').style.width = (w + 8) + 'px';
+}
+addEventListener('resize', fit);
+
+let pending = null, busy = false;
+const prefetch = () => { const lang = LANG; pending = { lang, p: findRandom(lang).then(async fig => ({ fig, loaded: await loadImg(candidates(fig)) })) }; pending.p.catch(() => {}); };
+
+async function show() {
+  if (busy) return; busy = true;
+  const btn = $('next'); btn.disabled = true;
+  const lang = LANG;
+  if (!pending || pending.lang !== lang) prefetch();
+  const p = pending.p; pending = null;
+  if ($('thumb').hidden) $('status').hidden = false;
+  try {
+    const { fig, loaded } = await p;
+    const img = $('img');
+    natW = loaded.naturalWidth || fig.w; natH = loaded.naturalHeight || fig.h;
+    img.src = loaded.src;
+    img.alt = fig.cap.textContent.trim();
+    $('status').hidden = true; $('thumb').hidden = false;
+    fit();
+    const articleUrl = `https://${lang}.wikipedia.org/wiki/` + encodeURIComponent(fig.title.replace(/ /g, '_'));
+    $('title').innerHTML = '';
+    const t = document.createElement('a'); t.href = articleUrl; t.target = '_blank'; t.rel = 'noopener';
+    t.textContent = fig.title; t.style.color = 'inherit'; $('title').append(t);
+    $('imgLink').href = $('magLink').href = fig.file || articleUrl;
+    $('caption').replaceChildren(cleanCaption(fig.cap, lang));
+    $('status').hidden = true; $('thumb').hidden = false;
+  } catch (e) {
+    $('thumb').hidden = true; $('status').hidden = false;
+    $('status').textContent = 'Wikipedia is not reachable right now. Please check your internet connection and try again.';
+  }
+  btn.disabled = false; busy = false;
+  prefetch();
+}
+
+$('next').onclick = show;
+document.addEventListener('keydown', e => {
+  if (e.target.tagName === 'SELECT') return;
+  if (e.key === 'ArrowRight' || e.key === ' ') { e.preventDefault(); show(); }
+});
+
+show();
+}
+</script>
+</body>
+</html>
